@@ -1,7 +1,0 @@
-# Build outputs of the other-language packages in polyglot/ (not built in the monorepo yet)
-__pycache__/
-target/
-*.nupkg
-polyglot/csharp/Wechaty.Grpc/.vs/
-polyglot/csharp/Wechaty.Grpc/obj/
-polyglot/csharp/Wechaty.Grpc/bin/
