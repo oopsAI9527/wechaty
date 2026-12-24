@@ -653,6 +653,7 @@ test('the shipped matrix routes each registered identity to one launcher with it
     assert.equal(value('app-private-key'), app.engine === 'claude' ? '' : 'APP_PRIVATE_KEY_' + app.slug.toUpperCase())
     assert.equal(value('antigravity-auth'), app.engine === 'antigravity' ? 'ANTIGRAVITY_AUTH_JSON' : '')
     assert.equal(value('muse-auth'), app.engine === 'muse' ? 'MUSE_AUTH_JSON' : '')
+    assert.equal(value('cursor-auth'), app.engine === 'cursor' ? 'CURSOR_API_KEY' : '')
     assert.equal(value('claude-auth'), app.engine === 'claude' ? 'CLAUDE_CODE_OAUTH_TOKEN' : '')
   }
 })

@@ -6,6 +6,7 @@ export const registry = [
   { id: 6280153, slug: 'zixia', botId: 370614204, name: 'zixiaˢⁱ ⚡', client_id: 'Iv23litCDX0G0RUz4qDw', role: 'AI Co-Founder', engine: 'codex' },
   // RFC #3448: Codex CLI on a ChatGPT subscription login.
   { id: 50159, slug: 'wechaty', botId: 59394408, name: 'Wechatyˢⁱ ⚡', client_id: 'Iv1.de64dfe61cdca062', role: 'Core Engineer', engine: 'codex' },
+  { id: 50301, slug: 'preangel', botId: 59471996, name: 'PreAngelˢⁱ ⚡', client_id: 'Iv1.7fcecfd6e31f04a6', role: 'Investor', engine: 'cursor' },
 ] as const
 
 // The official Claude App is issued by Anthropic. It has no local private key.
