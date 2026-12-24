@@ -363,9 +363,14 @@ TOML
         if .type == "assistant" and (.message.content | type == "array") then
           .message.content[] | if .type == "text" then (.text | strings), "\n" else empty end
         elif .type == "tool_call" then
-          ({type, subtype: (.subtype | strings), call_id: (.call_id | strings), tool: ((.tool_call | objects | keys[0]) // null)} | with_entries(select(.value != null and .value != ""))), "\n"
+          ({
+            type,
+            subtype: ((.subtype | strings) // null),
+            call_id: ((.call_id | strings) // null),
+            tool: ((.tool_call | objects | keys | map(select(endswith("ToolCall"))) | .[0]) // null)
+          } | with_entries(select(.value != null and .value != ""))), "\n"
         elif .type == "result" then
-          (if .is_error != true then (.result | strings), "\n" else empty end),
+          (if (.is_error != true and .subtype != "error") then (.result | strings), "\n" else empty end),
           (.usage | objects | with_entries(select(.value | type == "number"))), "\n"
         elif .type == "error" then {type}, "\n"
         else empty end' || rc=$?
@@ -374,12 +379,12 @@ TOML
     echo "Cursor process exit $rc"
     # A zero exit without a successful terminal result is inconclusive.
     if (( rc == 0 )) && ! jq -Rne '[inputs | fromjson? | objects | select(.type == "result")] |
-      length == 1 and (.[0].is_error != true)' "$private_dir/cursor.out" >/dev/null 2>&1; then
+      length == 1 and (.[0].is_error != true and .[0].subtype != "error")' "$private_dir/cursor.out" >/dev/null 2>&1; then
       rc=1
     fi
     if (( rc != 0 )); then
       # Only provider error events: the transcript also holds issue text and tool output.
-      jq -Rc 'fromjson? | objects | select(.type == "error" or (.type == "result" and .is_error == true))' \
+      jq -Rc 'fromjson? | objects | select(.type == "error" or (.type == "result" and (.is_error == true or .subtype == "error")))' \
         "$private_dir/cursor.out" > "$private_dir/cursor.errors" 2>/dev/null || true
       echo "::error::Cursor execution failed (exit $rc) diagnostic hint: $(diagnose "$rc" "$private_dir/cursor.err" "$private_dir/cursor.errors")" >&2
       exit "$rc"

@@ -11,6 +11,7 @@ const action = fileURLToPath(new URL('.', import.meta.url))
 const failures = {
   'agent-error': ['private-response', 'unknown', 9],
   'error-result-exit-zero': ['private-response', 'unknown', 0],
+  'error-subtype-result': ['private-response', 'unknown', 0],
   'error-result-nonzero': ['HTTP/1.1 401 private-response', 'authentication', 9],
   'missing-result': ['private-response', 'unknown', 0],
   timeout: ['private-response', 'timeout-or-kill', 124],
@@ -30,12 +31,15 @@ for (const scenario of ['success', ...Object.keys(failures)]) {
       const temp = join(root, 'temp')
       mkdirSync(temp)
       const isErrorResult = scenario === 'error-result-exit-zero' || scenario === 'error-result-nonzero'
+      const isErrorSubtype = scenario === 'error-subtype-result'
       const isMissingResult = scenario === 'missing-result'
       const resultLine = isMissingResult
         ? ''
-        : isErrorResult
-          ? `echo '{"type":"result","is_error":true,"result":"private-response ${failure[0]}"}'`
-          : `echo '{"type":"result","result":"Done","usage":{"input_tokens":12,"output_tokens":4}}'`
+        : isErrorSubtype
+          ? `echo '{"type":"result","subtype":"error","result":"private-response ${failure[0]}"}'`
+          : isErrorResult
+            ? `echo '{"type":"result","is_error":true,"result":"private-response ${failure[0]}"}'`
+            : `echo '{"type":"result","result":"Done","usage":{"input_tokens":12,"output_tokens":4}}'`
       const commands = {
         gh: 'test "$GH_TOKEN" = fake-installation',
         agent: `set -eu
@@ -48,8 +52,9 @@ for (const scenario of ['success', ...Object.keys(failures)]) {
           printf '%s' "\${!#}" > prompt
           echo private-diagnostics >&2
           echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working"}]}}'
-          echo '{"type":"tool_call","subtype":"started","call_id":"call_1","tool_call":{"readToolCall":{"args":{"path":"private-response"}}}}'
-          echo '{"type":"tool_call","subtype":"completed","call_id":"call_1","tool_call":{"readToolCall":{"result":{"success":"private-response"}}}}'
+          echo '{"type":"tool_call","subtype":"started","call_id":"call_1","tool_call":{"hookAdditionalContexts":[],"startedAtMs":123,"readToolCall":{"args":{"path":"private-response"}}}}'
+          echo '{"type":"tool_call","subtype":"completed","call_id":"call_1","tool_call":{"hookAdditionalContexts":[],"readToolCall":{"result":{"success":"private-response"}}}}'
+          echo '{"type":"tool_call","tool_call":{"shellToolCall":{"args":{"command":"private-response"}}}}'
           ${resultLine}
           if [[ "${Boolean(failure)}" = true ]]; then echo "${failure?.[0]}" >&2; exit ${rawExit}; fi`,
       }
@@ -115,6 +120,7 @@ for (const scenario of ['success', ...Object.keys(failures)]) {
       assert.match(result.stdout, /Working/)
       assert.match(result.stdout, /"type":"tool_call","subtype":"started","call_id":"call_1","tool":"readToolCall"/)
       assert.match(result.stdout, /"type":"tool_call","subtype":"completed","call_id":"call_1","tool":"readToolCall"/)
+      assert.match(result.stdout, /"type":"tool_call","tool":"shellToolCall"/)
       if (scenario === 'success') {
         assert.match(result.stdout, /Done/)
         assert.match(result.stdout, /"input_tokens":12,"output_tokens":4/)
