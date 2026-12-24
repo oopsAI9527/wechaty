@@ -142,7 +142,7 @@ fi
 git push origin HEAD:agentfs
 git fetch origin
 git merge-base --is-ancestor HEAD origin/agentfs
-if [[ "${cli}" == claude ]]; then
+if [[ "${cli}" == claude || "${cli}" == agent ]]; then
   echo '{"type":"result","subtype":"success","is_error":false}'
 else
   echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'

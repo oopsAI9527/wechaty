@@ -9,22 +9,33 @@ import { fileURLToPath } from 'node:url'
 
 const action = fileURLToPath(new URL('.', import.meta.url))
 const failures = {
-  'agent-error': ['private-response', 'unknown'],
-  timeout: ['private-response', 'timeout-or-kill'],
-  auth: ['HTTP/1.1 401 private-response', 'authentication'],
-  quota: ['HTTP/2 429 private-response', 'usage-limit'],
-  access: ['HTTP/3 403 private-response', 'access'],
-  network: ['connection reset private-response', 'transport'],
+  'agent-error': ['private-response', 'unknown', 9],
+  'error-result-exit-zero': ['private-response', 'unknown', 0],
+  'error-result-nonzero': ['HTTP/1.1 401 private-response', 'authentication', 9],
+  'missing-result': ['private-response', 'unknown', 0],
+  timeout: ['private-response', 'timeout-or-kill', 124],
+  auth: ['HTTP/1.1 401 private-response', 'authentication', 9],
+  quota: ['HTTP/2 429 private-response', 'usage-limit', 9],
+  access: ['HTTP/3 403 private-response', 'access', 9],
+  network: ['connection reset private-response', 'transport', 9],
 }
 
 for (const scenario of ['success', ...Object.keys(failures)]) {
   const failure = failures[scenario]
-  const failureExit = scenario === 'timeout' ? 124 : 9
+  const rawExit = failure ? failure[2] : 0
+  const expectedExit = failure ? (rawExit === 0 ? 1 : rawExit) : 0
   test('Cursor API key launcher: ' + scenario, { skip: process.platform === 'win32' }, () => {
     const root = mkdtempSync(join(tmpdir(), 'cursor-test-'))
     try {
       const temp = join(root, 'temp')
       mkdirSync(temp)
+      const isErrorResult = scenario === 'error-result-exit-zero' || scenario === 'error-result-nonzero'
+      const isMissingResult = scenario === 'missing-result'
+      const resultLine = isMissingResult
+        ? ''
+        : isErrorResult
+          ? `echo '{"type":"result","is_error":true,"result":"private-response ${failure[0]}"}'`
+          : `echo '{"type":"result","result":"Done","usage":{"input_tokens":12,"output_tokens":4}}'`
       const commands = {
         gh: 'test "$GH_TOKEN" = fake-installation',
         agent: `set -eu
@@ -36,9 +47,11 @@ for (const scenario of ['success', ...Object.keys(failures)]) {
           printf '%s\\n' "$@" > args
           printf '%s' "\${!#}" > prompt
           echo private-diagnostics >&2
-          echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working"},{"type":"tool_use","name":"Read"}]}}'
-          echo '{"type":"result","result":"Done","usage":{"input_tokens":12,"output_tokens":4}}'
-          if [[ "${Boolean(failure)}" = true ]]; then echo "${failure?.[0]}" >&2; exit ${failureExit}; fi`,
+          echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Working"}]}}'
+          echo '{"type":"tool_call","subtype":"started","call_id":"call_1","tool_call":{"readToolCall":{"args":{"path":"private-response"}}}}'
+          echo '{"type":"tool_call","subtype":"completed","call_id":"call_1","tool_call":{"readToolCall":{"result":{"success":"private-response"}}}}'
+          ${resultLine}
+          if [[ "${Boolean(failure)}" = true ]]; then echo "${failure?.[0]}" >&2; exit ${rawExit}; fi`,
       }
       for (const [name, body] of Object.entries(commands)) {
         writeFileSync(join(root, name), '#!/bin/bash\n' + body, { mode: 0o700 })
@@ -81,10 +94,9 @@ for (const scenario of ['success', ...Object.keys(failures)]) {
       assert.ifError(result.error)
       assert.deepEqual(readdirSync(temp), [])
       assert.doesNotMatch(result.stdout + result.stderr, /fake-|private-diagnostics|private-response/)
-      const exit = failure ? failureExit : 0
-      assert.equal(result.status, exit, result.stdout + result.stderr)
+      assert.equal(result.status, expectedExit, result.stdout + result.stderr)
       if (failure) {
-        assert.ok(result.stderr.includes('execution failed (exit ' + failureExit + ') diagnostic hint: ' + failure[1]))
+        assert.ok(result.stderr.includes('execution failed (exit ' + expectedExit + ') diagnostic hint: ' + failure[1]))
       }
       const mcp = JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8'))
       assert.deepEqual(mcp, {
@@ -96,14 +108,19 @@ for (const scenario of ['success', ...Object.keys(failures)]) {
         },
       })
       const args = readFileSync(join(root, 'args'), 'utf8')
-      assert.match(args, /-p\n--force\n--approve-mcps\n--output-format\nstream-json\n/)
+      assert.match(args, /-p\n--trust\n--force\n--approve-mcps\n--output-format\nstream-json\n/)
       assert.doesNotMatch(args, /--model/)
       const prompt = readFileSync(join(root, 'prompt'), 'utf8')
       assert.match(prompt, /Identity: PreAngelˢⁱ ⚡\nMention: @preangel\nRole: Investor[\s\S]*inspect \$\(false\)/)
       assert.match(result.stdout, /Working/)
-      assert.match(result.stdout, /"input_tokens":12,"output_tokens":4/)
+      assert.match(result.stdout, /"type":"tool_call","subtype":"started","call_id":"call_1","tool":"readToolCall"/)
+      assert.match(result.stdout, /"type":"tool_call","subtype":"completed","call_id":"call_1","tool":"readToolCall"/)
+      if (scenario === 'success') {
+        assert.match(result.stdout, /Done/)
+        assert.match(result.stdout, /"input_tokens":12,"output_tokens":4/)
+      }
       assert.match(result.stdout, /Cursor execution duration \(seconds\) \d+/)
-      assert.ok(result.stdout.includes('Cursor process exit ' + exit))
+      assert.ok(result.stdout.includes('Cursor process exit ' + rawExit))
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

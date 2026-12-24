@@ -357,20 +357,26 @@ TOML
     rc=0
     SECONDS=0
     export CURSOR_API_KEY
-    timeout --kill-after=15s 40m agent -p --force --approve-mcps --output-format stream-json \
+    timeout --kill-after=15s 40m agent -p --trust --force --approve-mcps --output-format stream-json \
       "$(cat "$private_dir/prompt.md")" 2> "$private_dir/cursor.err" |
       stream_events "$private_dir/cursor.out" '
         if .type == "assistant" and (.message.content | type == "array") then
-          .message.content[] | if .type == "text" then (.text | strings), "\n"
-          elif .type == "tool_use" then {type, name:(.name | strings)}, "\n" else empty end
+          .message.content[] | if .type == "text" then (.text | strings), "\n" else empty end
+        elif .type == "tool_call" then
+          ({type, subtype: (.subtype | strings), call_id: (.call_id | strings), tool: ((.tool_call | objects | keys[0]) // null)} | with_entries(select(.value != null and .value != ""))), "\n"
         elif .type == "result" then
-          (.result | strings), "\n",
+          (if .is_error != true then (.result | strings), "\n" else empty end),
           (.usage | objects | with_entries(select(.value | type == "number"))), "\n"
         elif .type == "error" then {type}, "\n"
         else empty end' || rc=$?
     unset CURSOR_API_KEY
     echo "Cursor execution duration (seconds) $SECONDS"
     echo "Cursor process exit $rc"
+    # A zero exit without a successful terminal result is inconclusive.
+    if (( rc == 0 )) && ! jq -Rne '[inputs | fromjson? | objects | select(.type == "result")] |
+      length == 1 and (.[0].is_error != true)' "$private_dir/cursor.out" >/dev/null 2>&1; then
+      rc=1
+    fi
     if (( rc != 0 )); then
       # Only provider error events: the transcript also holds issue text and tool output.
       jq -Rc 'fromjson? | objects | select(.type == "error" or (.type == "result" and .is_error == true))' \
